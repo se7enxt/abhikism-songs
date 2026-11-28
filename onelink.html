@@ -3723,8 +3723,23 @@
       document.getElementById('btn-amazon').href = `https://music.amazon.com/search/${encodeURIComponent(track.title + ' abhikism')}`;
 
       const gameCtaWrap = document.getElementById('song-game-cta-wrap');
-      if (gameCtaWrap) {
-        gameCtaWrap.style.display = (track.slug === 'daakbaksher-gaan') ? 'block' : 'none';
+      const gameCtaBtn = document.getElementById('btn-play-song-game');
+      if (gameCtaWrap && gameCtaBtn) {
+        if (track.slug === 'taar-kata-ektara') {
+          gameCtaBtn.href = 'https://games.abhikism.com/taar-kata-ektara/';
+          gameCtaBtn.onclick = null;
+          gameCtaBtn.title = 'Play Taar Kata Ektara First-Person French Vogue Game';
+          gameCtaBtn.innerHTML = '<span>🌙 Play Song Game — তার কাটা একতারা</span><span class="btn-song-game-badge">Play Game ↗</span>';
+          gameCtaWrap.style.display = 'block';
+        } else if (track.slug === 'daakbaksher-gaan') {
+          gameCtaBtn.href = './games/daakbaksher-gaan/index.html';
+          gameCtaBtn.onclick = (ev) => openFeaturedGame(ev);
+          gameCtaBtn.title = 'Play DaakBaksher Gaan 2D Wind & Postbox Game';
+          gameCtaBtn.innerHTML = '<span>📮 Play Song Game — ডাকবাক্সের গান</span><span class="btn-song-game-badge">Play Game ↗</span>';
+          gameCtaWrap.style.display = 'block';
+        } else {
+          gameCtaWrap.style.display = 'none';
+        }
       }
     }
 
@@ -3845,6 +3860,8 @@
         const ytLink = t.youtube_music_url || `https://music.youtube.com/search?q=${encodeURIComponent(t.title + ' abhikism')}`;
         const gameBtn = (t.slug === 'daakbaksher-gaan')
           ? `<a href="./games/daakbaksher-gaan/index.html" class="btn-card-onelink" style="background:rgba(217,30,24,0.22);border-color:rgba(217,30,24,0.65);color:#ffffff;" onclick="event.stopPropagation()" title="Play DaakBaksher Gaan 2D Interactive Game">📮 Play Game</a>`
+          : (t.slug === 'taar-kata-ektara')
+            ? `<a href="https://games.abhikism.com/taar-kata-ektara/" class="btn-card-onelink" style="background:rgba(196,30,40,0.28);border-color:rgba(226,190,116,0.72);color:#FAF3E6;" onclick="event.stopPropagation()" title="Play Taar Kata Ektara First-Person Game">🌙 Play Game</a>`
           : '';
 
         return `
