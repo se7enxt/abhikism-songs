@@ -1,0 +1,177 @@
+name: Mirror songs.abhikism.com to abhikism.com
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-to-root
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: Sync mirrored site to se7enxt/abhikism-root
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source (se7enxt/abhikism-songs)
+        uses: actions/checkout@v4
+
+      - name: Build deterministic root mirror for abhikism.com
+        run: |
+          python3 - <<'PY'
+          import os, re, shutil
+
+          src = os.getcwd()
+          dst = os.path.join("/tmp", "abhikism_root_staged")
+          if os.path.exists(dst):
+              shutil.rmtree(dst)
+          os.makedirs(dst, exist_ok=True)
+
+          SKIP_DIRS = {".git", ".github"}
+          SKIP_FILES = {".DS_Store"}
+
+          for root, dirs, files in os.walk(src):
+              dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+              rel_root = os.path.relpath(root, src)
+              target_root = dst if rel_root == "." else os.path.join(dst, rel_root)
+              os.makedirs(target_root, exist_ok=True)
+              for fn in files:
+                  if fn in SKIP_FILES:
+                      continue
+                  shutil.copy2(os.path.join(root, fn), os.path.join(target_root, fn))
+
+          # Enforce target custom domain CNAME
+          with open(os.path.join(dst, "CNAME"), "w", encoding="utf-8") as f:
+              f.write("abhikism.com\n")
+
+          # Rewrite robots.txt & sitemap.xml host
+          for rel in ("robots.txt", "sitemap.xml"):
+              p = os.path.join(dst, rel)
+              if os.path.isfile(p):
+                  with open(p, "r", encoding="utf-8") as f:
+                      txt = f.read()
+                  txt = txt.replace("https://songs.abhikism.com", "https://abhikism.com")
+                  with open(p, "w", encoding="utf-8") as f:
+                      f.write(txt)
+
+          # Rewrite HTML canonical, OG/Twitter, JSON-LD WebSite/image, title & route display
+          html_count = 0
+          for root, dirs, files in os.walk(dst):
+              for fn in files:
+                  if not fn.lower().endswith(".html"):
+                      continue
+                  p = os.path.join(root, fn)
+                  with open(p, "r", encoding="utf-8") as f:
+                      orig = f.read()
+                  txt = orig
+                  txt = txt.replace("(songs.abhikism.com)", "(abhikism.com)")
+                  txt = re.sub(
+                      r'(<link[^>]*rel="canonical"[^>]*href=")https://songs\.abhikism\.com',
+                      r"\1https://abhikism.com",
+                      txt,
+                  )
+                  txt = re.sub(
+                      r'(<meta[^>]*property="og:(?:url|image)"[^>]*content=")https://songs\.abhikism\.com',
+                      r"\1https://abhikism.com",
+                      txt,
+                  )
+                  txt = re.sub(
+                      r'(<meta[^>]*name="twitter:image"[^>]*content=")https://songs\.abhikism\.com',
+                      r"\1https://abhikism.com",
+                      txt,
+                  )
+                  txt = re.sub(
+                      r'("url":\s*")https://songs\.abhikism\.com/',
+                      r"\1https://abhikism.com/",
+                      txt,
+                  )
+                  txt = re.sub(
+                      r'("image":\s*")https://songs\.abhikism\.com/',
+                      r"\1https://abhikism.com/",
+                      txt,
+                  )
+                  txt = txt.replace(
+                      '<span id="route-text">songs.abhikism.com</span>',
+                      '<span id="route-text">abhikism.com</span>',
+                  )
+                  txt = txt.replace("`songs.abhikism.com", "`abhikism.com")
+                  txt = txt.replace(
+                      "return `https://songs.abhikism.com/${cleanSlug}`;",
+                      "return `https://abhikism.com/${cleanSlug}`;",
+                  )
+                  # Rewrite single-quoted route-text fallbacks without touching isAbhikismProdHost()
+                  out_lines = []
+                  for line in txt.splitlines(keepends=True):
+                      if "routeText" in line or "route-text" in line:
+                          line = line.replace("'songs.abhikism.com'", "'abhikism.com'")
+                      out_lines.append(line)
+                  txt = "".join(out_lines)
+
+                  if txt != orig:
+                      with open(p, "w", encoding="utf-8") as f:
+                          f.write(txt)
+                      html_count += 1
+
+          # Safety assertions
+          with open(os.path.join(dst, "CNAME"), "r", encoding="utf-8") as f:
+              cname_val = f.read().strip()
+          assert cname_val == "abhikism.com", f"Unexpected CNAME: {cname_val!r}"
+          with open(os.path.join(dst, "index.html"), "r", encoding="utf-8") as f:
+              idx = f.read()
+          assert 'id="route-text">abhikism.com<' in idx, "Missing abhikism.com route-text in index.html"
+          assert 'href="https://abhikism.com/"' in idx, "Missing abhikism.com canonical in index.html"
+          print(f"Staged abhikism.com mirror successfully ({html_count} HTML files transformed).")
+          PY
+
+      - name: Configure SSH deploy key for se7enxt/abhikism-root
+        env:
+          DEPLOY_KEY: ${{ secrets.ROOT_MIRROR_DEPLOY_KEY }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "ERROR: ROOT_MIRROR_DEPLOY_KEY secret is not configured." >&2
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/abhikism_root_deploy
+          chmod 600 ~/.ssh/abhikism_root_deploy
+          ssh-keyscan -H github.com >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Sync staged mirror and push to se7enxt/abhikism-root
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/abhikism_root_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          TARGET_DIR="/tmp/abhikism_root_repo"
+          rm -rf "$TARGET_DIR"
+          git clone --depth 1 --branch main git@github.com:se7enxt/abhikism-root.git "$TARGET_DIR"
+
+          rsync -a --delete --exclude='.git' /tmp/abhikism_root_staged/ "$TARGET_DIR/"
+
+          cd "$TARGET_DIR"
+          if [ "$(cat CNAME)" != "abhikism.com" ]; then
+            echo "ERROR: Refusing push because CNAME is not abhikism.com" >&2
+            exit 1
+          fi
+
+          git config user.name "abhikism-mirror-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "abhikism-root is already up to date with se7enxt/abhikism-songs@${SOURCE_SHA:0:7}."
+          else
+            git commit -m "chore(mirror): sync from se7enxt/abhikism-songs@${SOURCE_SHA:0:7}"
+            git push origin main
+            echo "Pushed mirror commit to se7enxt/abhikism-root@main."
+          fi
+
+      - name: Clean up deploy key
+        if: always()
+        run: rm -f ~/.ssh/abhikism_root_deploy
