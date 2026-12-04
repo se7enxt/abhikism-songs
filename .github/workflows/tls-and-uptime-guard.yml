@@ -1,0 +1,208 @@
+name: TLS, DNS & Uptime Sentinel (#ABHIKISM Fleet)
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_run:
+    workflows:
+      - Mirror songs.abhikism.com to abhikism.com
+    types:
+      - completed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: abhikism-tls-sentinel
+  cancel-in-progress: true
+
+jobs:
+  verify-fleet:
+    name: Verify HTTPS, TLS Certs & DNS across all 5 #ABHIKISM domains
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run strict TLS, HTTP redirect, content, and email DNS audit
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import socket
+          import ssl
+          import sys
+          import urllib.error
+          import urllib.request
+
+          MIN_DAYS_VALID = 21
+          TARGETS = [
+              {
+                  "host": "abhikism.com",
+                  "expect_status": (200,),
+                  "expect_body": ('#ABHIKISM', 'id="route-text">abhikism.com<'),
+                  "check_http_redirect": True,
+              },
+              {
+                  "host": "www.abhikism.com",
+                  "expect_status": (301, 308),
+                  "expect_location_prefix": "https://abhikism.com/",
+                  "check_http_redirect": True,
+              },
+              {
+                  "host": "songs.abhikism.com",
+                  "expect_status": (200,),
+                  "expect_body": ('#ABHIKISM',),
+                  "check_http_redirect": False,
+              },
+              {
+                  "host": "games.abhikism.com",
+                  "expect_status": (200,),
+                  "expect_body": ('ABHIKISM',),
+                  "check_http_redirect": False,
+              },
+              {
+                  "host": "users.abhikism.com",
+                  "expect_status": (200,),
+                  "expect_body": ('ABHIKISM',),
+                  "check_http_redirect": False,
+              },
+          ]
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect())
+          failures = []
+          rows = []
+
+          def fetch_no_redirect(url):
+              req = urllib.request.Request(url, headers={"User-Agent": "ABHIKISM-TLS-Sentinel/1.0"})
+              try:
+                  with opener.open(req, timeout=12) as resp:
+                      return resp.status, dict(resp.headers), resp.read(250000).decode("utf-8", errors="replace")
+              except urllib.error.HTTPError as e:
+                  return e.code, dict(e.headers), ""
+
+          ctx = ssl.create_default_context()
+          now = datetime.datetime.now(datetime.timezone.utc)
+
+          for t in TARGETS:
+              host = t["host"]
+              err_list = []
+              issuer_cn = "n/a"
+              days_left = -1
+              sans = []
+              status_code = None
+              server_hdr = "n/a"
+
+              # 1. Strict TLS handshake + hostname verification + expiry margin
+              try:
+                  with socket.create_connection((host, 443), timeout=10) as sock:
+                      with ctx.wrap_socket(sock, server_hostname=host) as ssock:
+                          cert = ssock.getpeercert()
+                  not_after_str = cert["notAfter"]
+                  not_after = datetime.datetime.strptime(not_after_str, "%b %d %H:%M:%S %Y %Z").replace(
+                      tzinfo=datetime.timezone.utc
+                  )
+                  days_left = (not_after - now).days
+                  sans = [v for k, v in cert.get("subjectAltName", []) if k == "DNS"]
+                  issuer_dict = dict(x[0] for x in cert.get("issuer", []))
+                  issuer_cn = issuer_dict.get("commonName") or issuer_dict.get("organizationName") or "unknown"
+                  if any(s == "*.github.io" for s in sans):
+                      err_list.append(f"fallback *.github.io cert served (SANs={sans})")
+                  if days_left < MIN_DAYS_VALID:
+                      err_list.append(f"cert expires in {days_left} days (< {MIN_DAYS_VALID}d threshold)")
+              except Exception as e:
+                  err_list.append(f"TLS failed: {e}")
+
+              # 2. HTTPS status, redirect target & body marker
+              try:
+                  status_code, hdrs, body = fetch_no_redirect(f"https://{host}/")
+                  hdrs_l = {k.lower(): v for k, v in hdrs.items()}
+                  server_hdr = hdrs_l.get("server", "unknown")
+                  if status_code not in t["expect_status"]:
+                      err_list.append(f"unexpected HTTPS status {status_code} (expected {t['expect_status']})")
+                  if "expect_location_prefix" in t:
+                      loc = hdrs_l.get("location", "")
+                      if not loc.startswith(t["expect_location_prefix"]):
+                          err_list.append(f"unexpected Location={loc!r}")
+                  for marker in t.get("expect_body", ()):
+                      if marker not in body:
+                          err_list.append(f"missing body marker {marker!r}")
+              except Exception as e:
+                  err_list.append(f"HTTPS request failed: {e}")
+
+              # 3. HTTP -> HTTPS redirect check
+              if t.get("check_http_redirect"):
+                  try:
+                      h_code, h_hdrs, _ = fetch_no_redirect(f"http://{host}/")
+                      h_loc = {k.lower(): v for k, v in h_hdrs.items()}.get("location", "")
+                      if h_code not in (301, 308) or not h_loc.startswith("https://"):
+                          err_list.append(f"HTTP redirect broken: status={h_code} location={h_loc!r}")
+                  except Exception as e:
+                      err_list.append(f"HTTP check failed: {e}")
+
+              ok = len(err_list) == 0
+              if not ok:
+                  failures.append((host, err_list))
+              rows.append(
+                  f"| `{host}` | {'PASS' if ok else 'FAIL'} | `{status_code}` | `{server_hdr}` | `{issuer_cn}` | `{days_left}d` | `{', '.join(sans[:4])}` |"
+              )
+
+          # 4. DNS integrity checks (no legacy Wix IPs, iCloud email MX & DKIM intact)
+          def doh(name, rtype):
+              req = urllib.request.Request(
+                  f"https://cloudflare-dns.com/dns-query?name={name}&type={rtype}",
+                  headers={"Accept": "application/dns-json"},
+              )
+              with urllib.request.urlopen(req, timeout=10) as r:
+                  data = json.loads(r.read().decode())
+              return [a.get("data", "") for a in data.get("Answer", [])]
+
+          dns_notes = []
+          a_apex = doh("abhikism.com", "A")
+          if not a_apex or any(ip.startswith("185.230.63.") for ip in a_apex):
+              failures.append(("DNS A abhikism.com", [f"invalid or legacy Wix IP present: {a_apex}"]))
+          dns_notes.append(f"- `A abhikism.com`: `{', '.join(a_apex)}`")
+
+          mx_apex = doh("abhikism.com", "MX")
+          mx_joined = " ".join(mx_apex).lower()
+          if "mx01.mail.icloud.com" not in mx_joined or "mx02.mail.icloud.com" not in mx_joined:
+              failures.append(("DNS MX abhikism.com", [f"iCloud MX missing: {mx_apex}"]))
+          dns_notes.append(f"- `MX abhikism.com`: `{', '.join(mx_apex)}`")
+
+          dkim = doh("sig1._domainkey.abhikism.com", "CNAME")
+          if not any("icloudmailadmin.com" in d.lower() for d in dkim):
+              failures.append(("DNS DKIM sig1._domainkey", [f"iCloud DKIM missing: {dkim}"]))
+          dns_notes.append(f"- `CNAME sig1._domainkey.abhikism.com`: `{', '.join(dkim)}`")
+
+          summary = [
+              "## #ABHIKISM TLS, DNS & Uptime Sentinel Report",
+              "",
+              "| Host | Result | Status | Server | Cert Issuer | Days Left | SANs |",
+              "|---|---|---|---|---|---|---|",
+              *rows,
+              "",
+              "### Critical DNS Invariants",
+              *dns_notes,
+              "",
+          ]
+          if failures:
+              summary.append("### Failures")
+              for h, errs in failures:
+                  summary.append(f"- **{h}**: {'; '.join(errs)}")
+          else:
+              summary.append("All 5 #ABHIKISM domains and critical DNS invariants passed.")
+
+          report = "\n".join(summary)
+          print(report)
+          summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_file:
+              with open(summary_file, "a", encoding="utf-8") as f:
+                  f.write(report + "\n")
+
+          if failures:
+              sys.exit(1)
+          PY
