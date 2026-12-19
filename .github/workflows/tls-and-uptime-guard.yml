@@ -40,7 +40,7 @@ jobs:
               {
                   "host": "abhikism.com",
                   "expect_status": (200,),
-                  "expect_body": ('#ABHIKISM', 'id="route-text">abhikism.com<'),
+                  "expect_body": ('#abhikism', 'id="route-text">abhikism.com<'),
                   "check_http_redirect": True,
               },
               {
@@ -52,19 +52,19 @@ jobs:
               {
                   "host": "songs.abhikism.com",
                   "expect_status": (200,),
-                  "expect_body": ('#ABHIKISM',),
+                  "expect_body": ('#abhikism',),
                   "check_http_redirect": False,
               },
               {
                   "host": "games.abhikism.com",
                   "expect_status": (200,),
-                  "expect_body": ('ABHIKISM',),
+                  "expect_body": ('abhikism',),
                   "check_http_redirect": False,
               },
               {
                   "host": "users.abhikism.com",
                   "expect_status": (200,),
-                  "expect_body": ('ABHIKISM',),
+                  "expect_body": ('abhikism',),
                   "check_http_redirect": False,
               },
           ]
