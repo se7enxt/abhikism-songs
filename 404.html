@@ -446,6 +446,7 @@
     .featured-carousel-bar {
       width: 100%;
       display: none;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
@@ -678,6 +679,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 12px;
       background: var(--color-paper-3);
       border: 1px solid var(--color-rule);
       border-radius: 2px;
@@ -739,12 +741,16 @@
       font-weight: 500;
       color: var(--color-ink);
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .dsp-btn-action {
       font-size: 12px;
       color: var(--color-muted);
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .dsp-btn-cta {
@@ -837,6 +843,7 @@
     .actions-bar {
       width: 100%;
       display: flex;
+      flex-wrap: wrap;
       gap: 12px;
       margin-top: 16px;
     }
@@ -1075,6 +1082,7 @@
 
     .hub-headline-row {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       width: 100%;
@@ -1404,7 +1412,7 @@
     .repertoire-grid {
       width: 100%;
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
       gap: 16px;
       position: relative;
       z-index: 1;
@@ -1507,6 +1515,7 @@
 
     .card-actions-row {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
@@ -1516,6 +1525,7 @@
 
     .card-dsp-icons {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       align-items: center;
     }
