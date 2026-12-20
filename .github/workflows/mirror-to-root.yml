@@ -54,9 +54,9 @@ jobs:
           # Protected root-owned paths that must NEVER be overwritten or deleted by songs sync
           PROTECTED_ROOT_DIRS = {".git", ".github", "work", "tools", "assets", "ai-showcase", "aishowcase"}
 
-          # 1. Sync shared News & Updates feeds (live Newsroom parity across songs + root)
+          # 1. Sync shared News & Updates feeds + sanitized Public Analytics Projections (live parity across songs + root)
           os.makedirs(os.path.join(dst, "assets"), exist_ok=True)
-          for feed in ("news_feed.json", "news_archive.json"):
+          for feed in ("news_feed.json", "news_archive.json", "public_metrics.json", "public_spotlights.json"):
               s_feed = os.path.join(src, "assets", feed)
               if os.path.isfile(s_feed):
                   shutil.copy2(s_feed, os.path.join(dst, "assets", feed))
