@@ -40,7 +40,7 @@ jobs:
               {
                   "host": "abhikism.com",
                   "expect_status": (200,),
-                  "expect_body": ('#abhikism', 'id="route-text">abhikism.com<'),
+                  "expect_body": ('#abhikism', 'Creative tools lab', 'Commissioned work'),
                   "check_http_redirect": True,
               },
               {
@@ -150,6 +150,31 @@ jobs:
               rows.append(
                   f"| `{host}` | {'PASS' if ok else 'FAIL'} | `{status_code}` | `{server_hdr}` | `{issuer_cn}` | `{days_left}d` | `{', '.join(sans[:4])}` |"
               )
+
+          # 3b. Subpath integrity checks on abhikism.com (/work, /tools, /tools/fontism, /assets/news_feed.json)
+          SUBPATHS = [
+              ("https://abhikism.com/work/", ("Short film scores", "Girl in Bombay, That")),
+              ("https://abhikism.com/tools/", ("Fontism", "MindFlow")),
+              ("https://abhikism.com/tools/fontism/", ("Fontism",)),
+              ("https://abhikism.com/assets/news_feed.json", ("[",)),
+          ]
+          for sp_url, markers in SUBPATHS:
+              sp_errs = []
+              try:
+                  sc, _, bd = fetch_no_redirect(sp_url)
+                  if sc != 200:
+                      sp_errs.append(f"HTTP {sc}")
+                  for m in markers:
+                      if m not in bd:
+                          sp_errs.append(f"missing {m!r}")
+                  if sp_url.endswith(".json"):
+                      parsed = json.loads(bd)
+                      if not isinstance(parsed, list):
+                          sp_errs.append("news_feed.json is not a JSON array")
+              except Exception as e:
+                  sp_errs.append(str(e))
+              if sp_errs:
+                  failures.append((sp_url, sp_errs))
 
           # 4. DNS integrity checks (no legacy Wix IPs, iCloud email MX & DKIM intact)
           def doh(name, rtype):
