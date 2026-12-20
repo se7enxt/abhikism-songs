@@ -15,119 +15,12 @@ concurrency:
 
 jobs:
   mirror:
-    name: Sync mirrored site to se7enxt/abhikism-root
+    name: Sync news feed, artworks & song slug redirects to se7enxt/abhikism-root
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout source (se7enxt/abhikism-songs)
         uses: actions/checkout@v4
-
-      - name: Build deterministic root mirror for abhikism.com
-        run: |
-          python3 - <<'PY'
-          import os, re, shutil
-
-          src = os.getcwd()
-          dst = os.path.join("/tmp", "abhikism_root_staged")
-          if os.path.exists(dst):
-              shutil.rmtree(dst)
-          os.makedirs(dst, exist_ok=True)
-
-          SKIP_DIRS = {".git", ".github"}
-          SKIP_FILES = {".DS_Store"}
-
-          for root, dirs, files in os.walk(src):
-              dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-              rel_root = os.path.relpath(root, src)
-              target_root = dst if rel_root == "." else os.path.join(dst, rel_root)
-              os.makedirs(target_root, exist_ok=True)
-              for fn in files:
-                  if fn in SKIP_FILES:
-                      continue
-                  shutil.copy2(os.path.join(root, fn), os.path.join(target_root, fn))
-
-          # Enforce target custom domain CNAME
-          with open(os.path.join(dst, "CNAME"), "w", encoding="utf-8") as f:
-              f.write("abhikism.com\n")
-
-          # Rewrite robots.txt & sitemap.xml host
-          for rel in ("robots.txt", "sitemap.xml"):
-              p = os.path.join(dst, rel)
-              if os.path.isfile(p):
-                  with open(p, "r", encoding="utf-8") as f:
-                      txt = f.read()
-                  txt = txt.replace("https://songs.abhikism.com", "https://abhikism.com")
-                  with open(p, "w", encoding="utf-8") as f:
-                      f.write(txt)
-
-          # Rewrite HTML canonical, OG/Twitter, JSON-LD WebSite/image, title & route display
-          html_count = 0
-          for root, dirs, files in os.walk(dst):
-              for fn in files:
-                  if not fn.lower().endswith(".html"):
-                      continue
-                  p = os.path.join(root, fn)
-                  with open(p, "r", encoding="utf-8") as f:
-                      orig = f.read()
-                  txt = orig
-                  txt = txt.replace("(songs.abhikism.com)", "(abhikism.com)")
-                  txt = re.sub(
-                      r'(<link[^>]*rel="canonical"[^>]*href=")https://songs\.abhikism\.com',
-                      r"\1https://abhikism.com",
-                      txt,
-                  )
-                  txt = re.sub(
-                      r'(<meta[^>]*property="og:(?:url|image)"[^>]*content=")https://songs\.abhikism\.com',
-                      r"\1https://abhikism.com",
-                      txt,
-                  )
-                  txt = re.sub(
-                      r'(<meta[^>]*name="twitter:image"[^>]*content=")https://songs\.abhikism\.com',
-                      r"\1https://abhikism.com",
-                      txt,
-                  )
-                  txt = re.sub(
-                      r'("url":\s*")https://songs\.abhikism\.com/',
-                      r"\1https://abhikism.com/",
-                      txt,
-                  )
-                  txt = re.sub(
-                      r'("image":\s*")https://songs\.abhikism\.com/',
-                      r"\1https://abhikism.com/",
-                      txt,
-                  )
-                  txt = txt.replace(
-                      '<span id="route-text">songs.abhikism.com</span>',
-                      '<span id="route-text">abhikism.com</span>',
-                  )
-                  txt = txt.replace("`songs.abhikism.com", "`abhikism.com")
-                  txt = txt.replace(
-                      "return `https://songs.abhikism.com/${cleanSlug}`;",
-                      "return `https://abhikism.com/${cleanSlug}`;",
-                  )
-                  # Rewrite single-quoted route-text fallbacks without touching isAbhikismProdHost()
-                  out_lines = []
-                  for line in txt.splitlines(keepends=True):
-                      if "routeText" in line or "route-text" in line:
-                          line = line.replace("'songs.abhikism.com'", "'abhikism.com'")
-                      out_lines.append(line)
-                  txt = "".join(out_lines)
-
-                  if txt != orig:
-                      with open(p, "w", encoding="utf-8") as f:
-                          f.write(txt)
-                      html_count += 1
-
-          # Safety assertions
-          with open(os.path.join(dst, "CNAME"), "r", encoding="utf-8") as f:
-              cname_val = f.read().strip()
-          assert cname_val == "abhikism.com", f"Unexpected CNAME: {cname_val!r}"
-          with open(os.path.join(dst, "index.html"), "r", encoding="utf-8") as f:
-              idx = f.read()
-          assert 'id="route-text">abhikism.com<' in idx, "Missing abhikism.com route-text in index.html"
-          assert 'href="https://abhikism.com/"' in idx, "Missing abhikism.com canonical in index.html"
-          print(f"Staged abhikism.com mirror successfully ({html_count} HTML files transformed).")
-          PY
 
       - name: Configure SSH deploy key for se7enxt/abhikism-root
         env:
@@ -143,7 +36,7 @@ jobs:
           chmod 600 ~/.ssh/abhikism_root_deploy
           ssh-keyscan -H github.com >> ~/.ssh/known_hosts 2>/dev/null
 
-      - name: Sync staged mirror and push to se7enxt/abhikism-root
+      - name: Non-destructively sync shared news, artworks, and song redirects to abhikism-root
         env:
           SOURCE_SHA: ${{ github.sha }}
         run: |
@@ -152,24 +45,94 @@ jobs:
           rm -rf "$TARGET_DIR"
           git clone --depth 1 --branch main git@github.com:se7enxt/abhikism-root.git "$TARGET_DIR"
 
-          rsync -a --delete --exclude='.git' /tmp/abhikism_root_staged/ "$TARGET_DIR/"
+          python3 - <<'PY'
+          import os, shutil
+
+          src = os.getcwd()
+          dst = "/tmp/abhikism_root_repo"
+
+          # Protected root-owned paths that must NEVER be overwritten or deleted by songs sync
+          PROTECTED_ROOT_DIRS = {".git", ".github", "work", "tools", "assets"}
+
+          # 1. Sync shared News & Updates feeds (live Newsroom parity across songs + root)
+          os.makedirs(os.path.join(dst, "assets"), exist_ok=True)
+          for feed in ("news_feed.json", "news_archive.json"):
+              s_feed = os.path.join(src, "assets", feed)
+              if os.path.isfile(s_feed):
+                  shutil.copy2(s_feed, os.path.join(dst, "assets", feed))
+                  print(f"Synced assets/{feed}")
+
+          # 2. Sync release artwork thumbnails (non-destructive merge so hub plates stay intact)
+          s_art = os.path.join(src, "assets", "artworks")
+          d_art = os.path.join(dst, "assets", "artworks")
+          if os.path.isdir(s_art):
+              os.makedirs(d_art, exist_ok=True)
+              art_count = 0
+              for fn in os.listdir(s_art):
+                  if fn.startswith("."):
+                      continue
+                  sp = os.path.join(s_art, fn)
+                  if os.path.isfile(sp):
+                      shutil.copy2(sp, os.path.join(d_art, fn))
+                      art_count += 1
+              print(f"Synced {art_count} artwork files into assets/artworks/")
+
+          # 3. Sync song slug directories & /songs/<slug>/ stubs, routing clicks cleanly to songs.abhikism.com
+          def rewrite_redirect_html(html_text):
+              txt = html_text.replace(
+                  'window.location.replace("/?song=',
+                  'window.location.replace("https://songs.abhikism.com/?song=',
+              )
+              txt = txt.replace(
+                  'content="0;url=/?song=',
+                  'content="0;url=https://songs.abhikism.com/?song=',
+              )
+              return txt
+
+          slug_count = 0
+          for entry in sorted(os.listdir(src)):
+              if entry in PROTECTED_ROOT_DIRS or entry.startswith("."):
+                  continue
+              sp = os.path.join(src, entry)
+              if not os.path.isdir(sp):
+                  continue
+              dp = os.path.join(dst, entry)
+              for root, dirs, files in os.walk(sp):
+                  rel = os.path.relpath(root, sp)
+                  target_sub = dp if rel == "." else os.path.join(dp, rel)
+                  os.makedirs(target_sub, exist_ok=True)
+                  for fn in files:
+                      if fn == ".DS_Store":
+                          continue
+                      src_f = os.path.join(root, fn)
+                      dst_f = os.path.join(target_sub, fn)
+                      if fn.lower().endswith(".html"):
+                          with open(src_f, "r", encoding="utf-8") as f:
+                              raw = f.read()
+                          with open(dst_f, "w", encoding="utf-8") as f:
+                              f.write(rewrite_redirect_html(raw))
+                      else:
+                          shutil.copy2(src_f, dst_f)
+              slug_count += 1
+
+          # Safety guard: CNAME must remain abhikism.com
+          cname_path = os.path.join(dst, "CNAME")
+          with open(cname_path, "r", encoding="utf-8") as f:
+              assert f.read().strip() == "abhikism.com", "CNAME safety check failed"
+          print(f"Non-destructive sync complete ({slug_count} route folders). Root index.html, /work/, and /tools/ untouched.")
+          PY
 
           cd "$TARGET_DIR"
-          if [ "$(cat CNAME)" != "abhikism.com" ]; then
-            echo "ERROR: Refusing push because CNAME is not abhikism.com" >&2
-            exit 1
-          fi
-
           git config user.name "abhikism-mirror-bot"
           git config user.email "actions@users.noreply.github.com"
           git add -A
 
           if git diff --cached --quiet; then
-            echo "abhikism-root is already up to date with se7enxt/abhikism-songs@${SOURCE_SHA:0:7}."
+            echo "abhikism-root shared assets/redirects are already up to date with se7enxt/abhikism-songs@${SOURCE_SHA:0:7}."
           else
-            git commit -m "chore(mirror): sync from se7enxt/abhikism-songs@${SOURCE_SHA:0:7}"
+            git commit -m "chore(sync): sync news feed, artworks & song redirects from se7enxt/abhikism-songs@${SOURCE_SHA:0:7}"
             git push origin main
-            echo "Pushed mirror commit to se7enxt/abhikism-root@main."
+            echo "Pushed non-destructive sync commit to se7enxt/abhikism-root@main."
           fi
 
       - name: Clean up deploy key
