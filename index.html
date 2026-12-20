@@ -2295,6 +2295,7 @@
     /* Unified Masthead (matches abhikism.com/, /work/, /tools/) */
     header.site-nav {
       width: 100%;
+      flex-shrink: 0;
       background: var(--color-paper);
       border-bottom: 1px solid var(--color-rule);
       padding: 22px 0;
@@ -2413,6 +2414,7 @@
       border-color: var(--color-accent) !important;
     }
     .view-route-badge {
+      display: inline-flex !important;
       background: var(--color-paper) !important;
       color: var(--color-muted) !important;
       border: 1px solid var(--color-rule) !important;
@@ -2462,8 +2464,9 @@
     }
     .profile-header {
       text-align: left !important;
-      padding-bottom: 24px !important;
-      margin-bottom: 28px !important;
+      align-items: flex-start !important;
+      padding: 0 0 18px !important;
+      margin-bottom: 22px !important;
       border-bottom: 1px solid var(--color-rule) !important;
     }
     .artist-name {
@@ -2646,6 +2649,16 @@
       background: var(--color-ink) !important;
       color: var(--color-paper) !important;
       border-color: var(--color-ink) !important;
+    }
+    .btn-card-share {
+      background: var(--color-paper) !important;
+      color: var(--color-ink) !important;
+      border: 1px solid var(--color-rule) !important;
+    }
+    .btn-card-share:hover {
+      border-color: var(--color-accent) !important;
+      color: var(--color-accent) !important;
+      background: var(--color-paper-3) !important;
     }
     .btn-card-game, .btn-card-game-vogue {
       background: var(--color-paper) !important;
@@ -4999,7 +5012,7 @@
               </div>
               <div class="card-btn-group" onclick="event.stopPropagation()">
                 ${gameBtn}
-                <button type="button" class="btn-card-onelink" onclick="event.stopPropagation(); copyTrackLink('${t.slug}')" title="Copy link for ${escapeHtml(t.title)}" aria-label="Copy share link">
+                <button type="button" class="btn-card-onelink btn-card-share" onclick="event.stopPropagation(); copyTrackLink('${t.slug}')" title="Copy link for ${escapeHtml(t.title)}" aria-label="Copy share link">
                   ${UI_ICONS.link}<span>Share</span>
                 </button>
                 <button type="button" class="btn-card-onelink" onclick="event.stopPropagation(); openSingleTrack('${t.slug}')">
