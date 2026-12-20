@@ -52,7 +52,7 @@ jobs:
           dst = "/tmp/abhikism_root_repo"
 
           # Protected root-owned paths that must NEVER be overwritten or deleted by songs sync
-          PROTECTED_ROOT_DIRS = {".git", ".github", "work", "tools", "assets"}
+          PROTECTED_ROOT_DIRS = {".git", ".github", "work", "tools", "assets", "ai-showcase", "aishowcase"}
 
           # 1. Sync shared News & Updates feeds (live Newsroom parity across songs + root)
           os.makedirs(os.path.join(dst, "assets"), exist_ok=True)

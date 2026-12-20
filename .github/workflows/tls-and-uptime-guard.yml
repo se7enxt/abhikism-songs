@@ -52,13 +52,13 @@ jobs:
               {
                   "host": "songs.abhikism.com",
                   "expect_status": (200,),
-                  "expect_body": ('#abhikism',),
+                  "expect_body": ('#abhikism', 'Sofia Sans Extra Condensed', 'Work &amp; Enquiries'),
                   "check_http_redirect": False,
               },
               {
                   "host": "games.abhikism.com",
                   "expect_status": (200,),
-                  "expect_body": ('abhikism',),
+                  "expect_body": ('abhikism', 'Sofia Sans Extra Condensed', 'Work &amp; Enquiries'),
                   "check_http_redirect": False,
               },
               {
@@ -153,9 +153,10 @@ jobs:
 
           # 3b. Subpath integrity checks on abhikism.com (/work, /tools, /tools/fontism, /assets/news_feed.json)
           SUBPATHS = [
-              ("https://abhikism.com/work/", ("Short film scores", "Girl in Bombay, That")),
+              ("https://abhikism.com/work/", ("Short film scores", "Girl in Bombay, That", "ai-showcase")),
               ("https://abhikism.com/tools/", ("Fontism", "MindFlow")),
               ("https://abhikism.com/tools/fontism/", ("Fontism",)),
+              ("https://abhikism.com/ai-showcase/", ("ai-showcase",)),
               ("https://abhikism.com/assets/news_feed.json", ("[",)),
           ]
           for sp_url, markers in SUBPATHS:
