@@ -19,11 +19,11 @@ concurrency:
 
 jobs:
   verify-fleet:
-    name: Verify HTTPS, TLS Certs & DNS across all 5 #abhikism domains
+    name: Verify HTTPS, TLS Certs, Security Headers & DNS across all 6 #abhikism hosts
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Run strict TLS, HTTP redirect, content, and email DNS audit
+      - name: Run strict TLS, HTTP redirect, security headers, content, and email DNS audit
         run: |
           python3 - <<'PY'
           import datetime
@@ -36,36 +36,56 @@ jobs:
           import urllib.request
 
           MIN_DAYS_VALID = 21
+          REQUIRED_SEC_HEADERS = (
+              "strict-transport-security",
+              "x-content-type-options",
+              "x-frame-options",
+              "referrer-policy",
+              "permissions-policy",
+              "content-security-policy",
+          )
           TARGETS = [
               {
                   "host": "abhikism.com",
                   "expect_status": (200,),
-                  "expect_body": ('#abhikism', 'Sofia Sans Extra Condensed', 'Work &amp; Enquiries'),
+                  "expect_body": ('#abhikism', 'Song games arcade'),
                   "check_http_redirect": True,
+                  "check_sec_headers": True,
               },
               {
                   "host": "www.abhikism.com",
                   "expect_status": (301, 308),
                   "expect_location_prefix": "https://abhikism.com/",
                   "check_http_redirect": True,
+                  "check_sec_headers": True,
               },
               {
                   "host": "songs.abhikism.com",
                   "expect_status": (200,),
-                  "expect_body": ('#abhikism', 'Sofia Sans Extra Condensed', 'Work &amp; Enquiries'),
-                  "check_http_redirect": False,
+                  "expect_body": ('#abhikism', 'Interactive Games'),
+                  "check_http_redirect": True,
+                  "check_sec_headers": True,
               },
               {
                   "host": "games.abhikism.com",
                   "expect_status": (200,),
-                  "expect_body": ('abhikism', 'Sofia Sans Extra Condensed', 'Work &amp; Enquiries'),
-                  "check_http_redirect": False,
+                  "expect_body": ('abhikism', 'Er Kom Jabo Na'),
+                  "check_http_redirect": True,
+                  "check_sec_headers": True,
               },
               {
                   "host": "users.abhikism.com",
                   "expect_status": (200,),
-                  "expect_body": ('abhikism',),
-                  "check_http_redirect": False,
+                  "expect_body": ('abhikism', 'Member Account'),
+                  "check_http_redirect": True,
+                  "check_sec_headers": True,
+              },
+              {
+                  "host": "slf.abhikism.com",
+                  "expect_status": (200,),
+                  "expect_body": ('Sounds Like Fiction',),
+                  "check_http_redirect": True,
+                  "check_sec_headers": True,
               },
           ]
 
@@ -131,6 +151,10 @@ jobs:
                   for marker in t.get("expect_body", ()):
                       if marker not in body:
                           err_list.append(f"missing body marker {marker!r}")
+                  if t.get("check_sec_headers"):
+                      missing_h = [h for h in REQUIRED_SEC_HEADERS if not hdrs_l.get(h)]
+                      if missing_h:
+                          err_list.append(f"missing security headers: {missing_h}")
               except Exception as e:
                   err_list.append(f"HTTPS request failed: {e}")
 
@@ -204,8 +228,23 @@ jobs:
               failures.append(("DNS DKIM sig1._domainkey", [f"iCloud DKIM missing: {dkim}"]))
           dns_notes.append(f"- `CNAME sig1._domainkey.abhikism.com`: `{', '.join(dkim)}`")
 
+          txt_apex = doh("abhikism.com", "TXT")
+          if not any("v=spf1" in t.lower() and "icloud.com" in t.lower() for t in txt_apex):
+              failures.append(("DNS SPF abhikism.com", [f"iCloud SPF missing: {txt_apex}"]))
+          dns_notes.append(f"- `TXT abhikism.com`: `{', '.join(txt_apex)}`")
+
+          dmarc = doh("_dmarc.abhikism.com", "TXT")
+          if not any("v=dmarc1" in t.lower() for t in dmarc):
+              failures.append(("DNS DMARC _dmarc.abhikism.com", [f"DMARC missing: {dmarc}"]))
+          dns_notes.append(f"- `TXT _dmarc.abhikism.com`: `{', '.join(dmarc)}`")
+
+          for stale_sub in ("bn.abhikism.com", "en.abhikism.com"):
+              stale_cname = doh(stale_sub, "CNAME")
+              if any("wixdns.net" in c.lower() for c in stale_cname):
+                  failures.append((f"DNS dangling {stale_sub}", [f"legacy Wix CNAME still present: {stale_cname}"]))
+
           summary = [
-              "## #abhikism TLS, DNS & Uptime Sentinel Report",
+              "## #abhikism TLS, Security Headers, DNS & Uptime Sentinel Report",
               "",
               "| Host | Result | Status | Server | Cert Issuer | Days Left | SANs |",
               "|---|---|---|---|---|---|---|",
@@ -220,7 +259,7 @@ jobs:
               for h, errs in failures:
                   summary.append(f"- **{h}**: {'; '.join(errs)}")
           else:
-              summary.append("All 5 #abhikism domains and critical DNS invariants passed.")
+              summary.append("All 6 #abhikism hosts, security headers, and critical DNS invariants passed.")
 
           report = "\n".join(summary)
           print(report)
