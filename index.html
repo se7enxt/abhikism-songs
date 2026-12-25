@@ -3178,6 +3178,13 @@
         label: 'Play Song Game: তার কাটা একতারা',
         cardClass: 'btn-card-game-vogue',
         spotlightLabel: 'Interactive Song Game'
+      },
+      'er-kom-jabo-na': {
+        url: 'https://games.abhikism.com/er-kom-jabo-na/',
+        title: 'Play Er Kom Jabo Na Five-Realm 3D Song Game',
+        label: 'Play Song Game: Er Kom Jabo Na',
+        cardClass: 'btn-card-game-vogue',
+        spotlightLabel: 'Interactive Song Game'
       }
     };
 
@@ -3612,7 +3619,7 @@
 
       // 5. Pinned Spotlights & Interactive Song Games (ordered newest-first)
       const pinnedTracks = sortTracksReverseChronological(
-        ['taar-kata-ektara', 'daakbaksher-gaan']
+        ['er-kom-jabo-na', 'taar-kata-ektara', 'daakbaksher-gaan']
           .map(slug => visibleTracks.find(item => item.slug === slug))
           .filter(Boolean)
       );
