@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout source (se7enxt/abhikism-songs)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Configure SSH deploy key for se7enxt/abhikism-root
         env:
@@ -34,7 +34,9 @@ jobs:
           chmod 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/abhikism_root_deploy
           chmod 600 ~/.ssh/abhikism_root_deploy
-          ssh-keyscan -H github.com >> ~/.ssh/known_hosts 2>/dev/null
+          # Pinned official GitHub SSH ed25519 host key (verified via api.github.com/meta)
+          printf '%s\n' "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >> ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
 
       - name: Non-destructively sync shared news, artworks, and song redirects to abhikism-root
         env:

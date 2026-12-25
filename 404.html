@@ -3451,6 +3451,21 @@
         return;
       }
 
+      if (!listEl.dataset.newsDelegated) {
+        listEl.dataset.newsDelegated = '1';
+        listEl.addEventListener('click', (ev) => {
+          const copyBtn = ev.target && ev.target.closest ? ev.target.closest('[data-copy-news]') : null;
+          if (copyBtn && listEl.contains(copyBtn)) {
+            copyNewsLink(copyBtn.dataset.copyNews || '');
+            return;
+          }
+          const closeLink = ev.target && ev.target.closest ? ev.target.closest('[data-close-news]') : null;
+          if (closeLink && listEl.contains(closeLink)) {
+            closeNewsModal();
+          }
+        });
+      }
+
       listEl.innerHTML = sorted.map(item => {
         const deadlineLabel = getNewsDeadlineLabel(item.deadline);
         const catLabel = NEWS_CATEGORY_LABELS[item.category] || 'Update';
@@ -3464,8 +3479,9 @@
               </div>
             `).join('')}</div>`
           : '';
-        const ctaHtml = item.cta_url
-          ? `<a href="${escapeHtml(item.cta_url)}" class="news-cta-link" ${item.cta_url.startsWith('http') && !item.cta_url.includes('abhikism.com/#') ? 'target="_blank" rel="noopener"' : 'onclick="closeNewsModal()"'}>${escapeHtml(item.cta_label || 'Learn more')}</a>`
+        const safeCtaUrl = (typeof item.cta_url === 'string' && (/^https?:\/\//i.test(item.cta_url.trim()) || /^\/(?!\/)/.test(item.cta_url.trim()) || item.cta_url.trim().startsWith('#'))) ? item.cta_url.trim() : '';
+        const ctaHtml = safeCtaUrl
+          ? `<a href="${escapeHtml(safeCtaUrl)}" class="news-cta-link" ${safeCtaUrl.startsWith('http') && !safeCtaUrl.includes('abhikism.com/#') ? 'target="_blank" rel="noopener noreferrer"' : 'data-close-news="1"'}>${escapeHtml(item.cta_label || 'Learn more')}</a>`
           : '<span></span>';
 
         return `
@@ -3483,7 +3499,7 @@
             ${quotesHtml}
             <div class="news-item-actions">
               ${ctaHtml}
-              <button type="button" class="btn-card-onelink" onclick="copyNewsLink('${escapeHtml(item.slug)}')">
+              <button type="button" class="btn-card-onelink" data-copy-news="${escapeHtml(item.slug)}">
                 ${UI_ICONS.link}<span>Share</span>
               </button>
             </div>
