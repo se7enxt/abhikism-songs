@@ -72,7 +72,7 @@ jobs:
 
           # 1. Sync shared News & Updates feeds + sanitized Public Analytics Projections (live parity across songs + root)
           os.makedirs(os.path.join(dst, "assets"), exist_ok=True)
-          for feed in ("news_feed.json", "news_archive.json", "public_metrics.json", "public_spotlights.json"):
+          for feed in ("news_feed.json", "news_archive.json", "public_metrics.json", "public_spotlights.json", "abhikism-global-news.js"):
               s_feed = os.path.join(src, "assets", feed)
               if os.path.isfile(s_feed):
                   shutil.copy2(s_feed, os.path.join(dst, "assets", feed))
